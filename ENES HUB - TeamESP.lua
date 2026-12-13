@@ -7,6 +7,7 @@ local RunService = game:GetService("RunService")
 local player = Players.LocalPlayer
 local espEnabled = false
 local highlights = {}
+local connections = {}
 
 local function addESP(character, targetPlayer)
 	if highlights[character] then return end
@@ -54,18 +55,31 @@ local function updateESP()
 end
 
 -- Z
-UserInputService.InputBegan:Connect(function(input, processed)
+table.insert(connections, UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then return end
 	
 	if input.KeyCode == Enum.KeyCode.Z then
 		espEnabled = not espEnabled
 		updateESP()
 	end
-end)
+end))
 
 
-RunService.RenderStepped:Connect(function()
+table.insert(connections, RunService.RenderStepped:Connect(function()
 	if espEnabled then
 		updateESP()
 	end
-end)
+end))
+
+-- Enes HUB'daki "Yeniden çalıştır" butonu için: her şeyi kapatır
+local env = (getgenv and getgenv()) or _G
+env.EnesHubStop = env.EnesHubStop or {}
+env.EnesHubStop["Team ESP"] = function()
+	for _, c in ipairs(connections) do
+		c:Disconnect()
+	end
+	espEnabled = false
+	for character in pairs(highlights) do
+		removeESP(character)
+	end
+end
