@@ -16,6 +16,7 @@ local LocalPlayer = Players.LocalPlayer
 
 local AimbotToggleKey = Enum.KeyCode.X
 local aimbotEnabled = false
+local connections = {}
 
 StarterGui:SetCore("SendNotification", {
     Title = "En3s_xs";
@@ -37,7 +38,7 @@ local debounce = false
 
 
 
-UserInputService.InputBegan:Connect(function(input, gameProcessed)
+table.insert(connections, UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if gameProcessed then return end
     
     if input.KeyCode == AimbotToggleKey then
@@ -52,7 +53,7 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
             Duration = 2;
         })
     end
-end)
+end))
 
 
 
@@ -99,7 +100,7 @@ end
 
 
 
-RunService.RenderStepped:Connect(function()
+table.insert(connections, RunService.RenderStepped:Connect(function()
     if not aimbotEnabled then return end
     
     local cam = workspace.CurrentCamera
@@ -130,4 +131,15 @@ RunService.RenderStepped:Connect(function()
         currentTarget = nil
         FOVring.Color = Color3.fromRGB(100, 200, 255)
     end
-end)
+end))
+
+-- Enes HUB'daki "Yeniden çalıştır" butonu için: her şeyi kapatır
+local env = (getgenv and getgenv()) or _G
+env.EnesHubStop = env.EnesHubStop or {}
+env.EnesHubStop["Aimbot"] = function()
+	for _, c in ipairs(connections) do
+		c:Disconnect()
+	end
+	aimbotEnabled = false
+	FOVring:Remove()
+end
