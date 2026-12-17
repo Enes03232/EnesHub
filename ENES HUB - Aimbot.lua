@@ -1,25 +1,24 @@
--- ENES HUB - Aimbot
--- Ayarlar Enes HUB > Universal > Aimbot kartındaki ayarlar butonundan değişir
+-- Amınoglu Aimbot (eski sistem + Enes HUB ayarları)
+-- Ayarlar: Enes HUB > Universal > Aimbot kartındaki çark butonu
 -- (getgenv().EnesHubSettings.Aimbot). Değişiklikler anında uygulanır.
 
-local Players = game:GetService("Players")
-local UserInputService = game:GetService("UserInputService")
-local RunService = game:GetService("RunService")
-local StarterGui = game:GetService("StarterGui")
+local fov = 90
+local smoothing = 1
+local predictionFactor = 0.08
 
-local player = Players.LocalPlayer
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local StarterGui = game:GetService("StarterGui")
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
 local env = (getgenv and getgenv()) or _G
 
-local FOV = 90 -- ekran ortasından en fazla bu kadar piksel uzaktaki hedef
-local SMOOTH = 0.25 -- 1 = anında kilit, küçüldükçe daha yumuşak
-local PREDICT = 0.08 -- hareket eden hedefin önüne nişan
-
--- Hub olmadan çalıştırılırsa da bu değerlerle çalışır
+-- Ayarlar (hub olmadan çalıştırılırsa da bu değerlerle eskisi gibi çalışır)
 local DEFAULTS = {
 	Enabled = false,
 	Key = "X",
 	LockKey = "MouseButton2",
-	LockDistance = 300,
+	LockDistance = 1000, -- 1000 = sınırsız
 	TargetPart = "Head",
 	TeamFilter = false,
 	Teams = {},
@@ -32,8 +31,9 @@ for k, v in pairs(DEFAULTS) do
 		S[k] = type(v) == "table" and {} or v
 	end
 end
+local UNLIMITED = 1000
 
--- R15 ve R6 karşılıkları
+-- Hedef bölgesi: R15 ve R6 karşılıkları
 local PARTS = {
 	Head = { "Head", "Head" },
 	Torso = { "UpperTorso", "Torso" },
@@ -44,145 +44,163 @@ local PARTS = {
 }
 
 local connections = {}
-local currentTarget = nil
 local lockKeyHeld = false
 
-local function notify(text)
-	pcall(function()
-		StarterGui:SetCore("SendNotification", { Title = "Enes HUB", Text = text, Duration = 2 })
-	end)
+StarterGui:SetCore("SendNotification", {
+    Title = "En3s_xs";
+    Text = S.Key .. " ile Aimbot Aç/Kapa";
+    Duration = 4;
+})
+
+
+local FOVring = Drawing.new("Circle")
+FOVring.Visible = false
+FOVring.Thickness = 1
+FOVring.Radius = fov
+FOVring.Transparency = 0.8
+FOVring.Color = Color3.fromRGB(100, 200, 255)
+FOVring.Position = workspace.CurrentCamera.ViewportSize / 2
+
+local currentTarget = nil
+
+local function getLockPart(character)
+    local names = PARTS[S.TargetPart] or PARTS.Head
+    return character:FindFirstChild(names[1]) or character:FindFirstChild(names[2])
 end
 
-local ring = nil
-if Drawing then
-	ring = Drawing.new("Circle")
-	ring.Visible = false
-	ring.Thickness = 1
-	ring.Radius = FOV
-	ring.Transparency = 0.6
-	ring.Color = Color3.fromRGB(255, 255, 255)
-end
 
-local function getPart(char)
-	local names = PARTS[S.TargetPart] or PARTS.Head
-	return char:FindFirstChild(names[1]) or char:FindFirstChild(names[2])
-end
+table.insert(connections, UserInputService.InputBegan:Connect(function(input)
+    -- Sohbete yazarken ya da hub'da tuş atanırken çalışmasın
+    if UserInputService:GetFocusedTextBox() or env.EnesHubCapturing then return end
 
-local function teamAllowed(plr)
-	if not S.TeamFilter then
-		return true
-	end
-	return plr.Team ~= nil and S.Teams[plr.Team.Name] == true
-end
+    if input.KeyCode.Name == S.LockKey then
+        lockKeyHeld = true
+    end
 
-local function alive(plr)
-	local char = plr and plr.Character
-	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	return hum ~= nil and hum.Health > 0
-end
+    if input.KeyCode.Name == S.Key then
+        S.Enabled = not S.Enabled
+        currentTarget = nil
 
-local function findTarget(cam)
-	local center = cam.ViewportSize / 2
-	local best, bestScore = nil, math.huge
-	for _, other in ipairs(Players:GetPlayers()) do
-		local char = other.Character
-		if other ~= player and char and alive(other) and teamAllowed(other) then
-			local part = getPart(char)
-			if part and char:FindFirstChild("HumanoidRootPart") then
-				local sp, onScreen = cam:WorldToViewportPoint(part.Position)
-				if onScreen then
-					local fromCenter = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-					local dist = (cam.CFrame.Position - part.Position).Magnitude
-					if fromCenter <= FOV and dist <= S.LockDistance and fromCenter < bestScore then
-						best, bestScore = other, fromCenter
-					end
-				end
-			end
-		end
-	end
-	return best
-end
-
-local function predict(plr)
-	local char = plr.Character
-	local part = char and getPart(char)
-	local hrp = char and char:FindFirstChild("HumanoidRootPart")
-	if part and hrp then
-		return part.Position + hrp.AssemblyLinearVelocity * PREDICT
-	end
-end
-
--- Kilit tuşu fare tuşu da klavye tuşu da olabilir
-local function lockHeld()
-	local key = S.LockKey
-	if key == "MouseButton1" or key == "MouseButton2" then
-		return UserInputService:IsMouseButtonPressed(Enum.UserInputType[key])
-	end
-	return lockKeyHeld
-end
-
-table.insert(connections, UserInputService.InputBegan:Connect(function(input, processed)
-	if env.EnesHubCapturing then
-		return
-	end
-	local name = input.KeyCode.Name
-	if name == S.LockKey then
-		lockKeyHeld = true
-	end
-	if processed then
-		return
-	end
-	if name == S.Key then
-		S.Enabled = not S.Enabled
-		currentTarget = nil
-		notify(S.Enabled and "Aimbot açıldı" or "Aimbot kapandı")
-	end
+        StarterGui:SetCore("SendNotification", {
+            Title = "En3s_xs",
+            Text = S.Enabled and "Aimbot Açıldı (" .. S.Key .. ")" or "Aimbot Kapatıldı (" .. S.Key .. ")",
+            Duration = 2;
+        })
+    end
 end))
 
 table.insert(connections, UserInputService.InputEnded:Connect(function(input)
-	if input.KeyCode.Name == S.LockKey then
-		lockKeyHeld = false
-	end
+    if input.KeyCode.Name == S.LockKey then
+        lockKeyHeld = false
+    end
 end))
+
+-- Kilit tuşu fare tuşu da klavye tuşu da olabilir
+local function lockHeld()
+    if S.LockKey == "MouseButton1" or S.LockKey == "MouseButton2" then
+        return UserInputService:IsMouseButtonPressed(Enum.UserInputType[S.LockKey])
+    end
+    return lockKeyHeld
+end
+
+local function teamAllowed(v)
+    if not S.TeamFilter then
+        return true
+    end
+    return v.Team ~= nil and S.Teams[v.Team.Name] == true
+end
+
+local function inRange(part)
+    if S.LockDistance >= UNLIMITED then
+        return true
+    end
+    return (workspace.CurrentCamera.CFrame.Position - part.Position).Magnitude <= S.LockDistance
+end
+
+
+local function getClosest(cframe)
+    local ray = Ray.new(cframe.Position, cframe.LookVector).Unit
+    local target = nil
+    local mag = math.huge
+    local screenCenter = workspace.CurrentCamera.ViewportSize / 2
+
+    for _, v in pairs(Players:GetPlayers()) do
+        local part = v ~= LocalPlayer and v.Character and getLockPart(v.Character)
+        if part
+        and v.Character:FindFirstChild("HumanoidRootPart")
+        and teamAllowed(v)
+        and inRange(part) then
+
+            local screenPoint, onScreen = workspace.CurrentCamera:WorldToViewportPoint(part.Position)
+            local distanceFromCenter = (Vector2.new(screenPoint.X, screenPoint.Y) - screenCenter).Magnitude
+
+            if onScreen and distanceFromCenter <= fov then
+                local magBuf = (part.Position - ray:ClosestPoint(part.Position)).Magnitude
+
+                if magBuf < mag then
+                    mag = magBuf
+                    target = v
+                end
+            end
+        end
+    end
+
+    return target
+end
+
+
+
+local function predictPosition(target)
+    local part = target and target.Character and getLockPart(target.Character)
+    local root = part and target.Character:FindFirstChild("HumanoidRootPart")
+    if root then
+        local velocity = root.Velocity
+        return part.Position + (velocity * predictionFactor)
+    end
+    return nil
+end
+
+
 
 table.insert(connections, RunService.RenderStepped:Connect(function()
-	local cam = workspace.CurrentCamera
-	if ring then
-		ring.Visible = S.Enabled and cam ~= nil
-	end
-	if not S.Enabled or not cam then
-		currentTarget = nil
-		return
-	end
-	if ring then
-		ring.Position = cam.ViewportSize / 2
-	end
+    FOVring.Visible = S.Enabled
+    if not S.Enabled then
+        currentTarget = nil
+        return
+    end
 
-	if lockHeld() then
-		if ring then
-			ring.Color = Color3.fromRGB(52, 199, 89)
-		end
-		-- Hedef ölünce, takım filtresine takılınca ya da çok uzaklaşınca yenisini bul
-		if not currentTarget or not alive(currentTarget) or not teamAllowed(currentTarget) then
-			currentTarget = findTarget(cam)
-		end
-		if currentTarget then
-			local pos = predict(currentTarget)
-			if pos and (cam.CFrame.Position - pos).Magnitude <= S.LockDistance + 20 then
-				cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, pos), SMOOTH)
-			else
-				currentTarget = nil
-			end
-		end
-	else
-		currentTarget = nil
-		if ring then
-			ring.Color = Color3.fromRGB(255, 255, 255)
-		end
-	end
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+
+    FOVring.Position = cam.ViewportSize / 2
+
+    if lockHeld() then
+
+        if not currentTarget or not teamAllowed(currentTarget) then
+            currentTarget = getClosest(cam.CFrame)
+        end
+
+        local part = currentTarget and currentTarget.Character and getLockPart(currentTarget.Character)
+        if part and inRange(part) then
+            local predictedPosition = predictPosition(currentTarget)
+
+            if predictedPosition then
+                cam.CFrame = cam.CFrame:Lerp(
+                    CFrame.new(cam.CFrame.Position, predictedPosition),
+                    smoothing
+                )
+            end
+
+            FOVring.Color = Color3.fromRGB(0, 255, 100)
+        else
+            currentTarget = nil
+        end
+
+    else
+        currentTarget = nil
+        FOVring.Color = Color3.fromRGB(100, 200, 255)
+    end
 end))
-
-notify(S.Key .. " tuşu ile Aimbot aç / kapat")
 
 -- Enes HUB'daki "Yeniden çalıştır" butonu için: her şeyi kapatır
 env.EnesHubStop = env.EnesHubStop or {}
@@ -190,8 +208,6 @@ env.EnesHubStop["Aimbot"] = function()
 	for _, c in ipairs(connections) do
 		c:Disconnect()
 	end
-	currentTarget = nil
-	if ring then
-		ring:Remove()
-	end
+	S.Enabled = false
+	FOVring:Remove()
 end
